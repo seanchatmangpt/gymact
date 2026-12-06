@@ -7,6 +7,9 @@ on:
       - 'tests/explore_evidence_composition/**'
       - '.github/workflows/explore-evidence-composition-exact-head.yml'
 
+permissions:
+  contents: read
+
 jobs:
   exact-head:
     runs-on: ubuntu-latest

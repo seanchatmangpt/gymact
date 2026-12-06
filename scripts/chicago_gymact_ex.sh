@@ -32,11 +32,13 @@ cleanup() {
 trap cleanup EXIT
 
 READY=0
-for _ in $(seq 1 60); do
+DEADLINE=$(( $(date +%s) + 15 ))
+while [[ "$(date +%s)" -lt "$DEADLINE" ]]; do
   if curl --fail --silent "$BASE_URL/health" >/dev/null; then
     READY=1
     break
   fi
+  # SLEEP-CLASS: POLL-STEP (deadline-bounded readiness poll)
   sleep 0.25
 done
 
@@ -47,6 +49,48 @@ if [[ "$READY" != "1" ]]; then
 fi
 
 cd "$ROOT/beam/gymact_ex"
-GYMACT_CHICAGO=1 GYMACT_BASE_URL="$BASE_URL" mix test
+TEST_OUT="$(mktemp "${TMPDIR:-/tmp}/gymact-ex-mix-test.XXXXXX")"
+MIX_RC=0
+GYMACT_CHICAGO=1 GYMACT_BASE_URL="$BASE_URL" mix test >"$TEST_OUT" 2>&1 || MIX_RC=$?
+cat "$TEST_OUT"
+
+if [[ "$MIX_RC" != "0" ]]; then
+  echo "FAILED: mix test exited $MIX_RC" >&2
+  exit 1
+fi
+
+SUMMARY="$(grep -E '^[0-9]+ (doctests?, )?[0-9]* ?(properties, )?[0-9]* ?tests?, [0-9]+ failures?' "$TEST_OUT" | tail -n 1 || true)"
+if [[ -z "$SUMMARY" ]]; then
+  SUMMARY="$(grep -E '[0-9]+ tests?, [0-9]+ failures?' "$TEST_OUT" | tail -n 1 || true)"
+fi
+if [[ -z "$SUMMARY" ]]; then
+  SUMMARY="$(grep -E '[0-9]+ doctests?, [0-9]+ failures?' "$TEST_OUT" | tail -n 1 || true)"
+fi
+if [[ -z "$SUMMARY" ]]; then
+  echo "FAILED: no 'N tests, F failures' summary found in mix test output" >&2
+  exit 1
+fi
+
+N_TESTS="$(printf '%s' "$SUMMARY" | sed -nE 's/.*(^|[^0-9])([0-9]+) tests?, [0-9]+ failures?.*/\2/p')"
+N_DOCTESTS="$(printf '%s' "$SUMMARY" | sed -nE 's/.*(^|[^0-9])([0-9]+) doctests?,.*/\2/p')"
+N_DOCTESTS="${N_DOCTESTS:-0}"
+N_FAIL="$(printf '%s' "$SUMMARY" | sed -nE 's/.*[^0-9]([0-9]+) failures?.*/\1/p')"
+N_SKIP="$(printf '%s' "$SUMMARY" | sed -nE 's/.*[^0-9]([0-9]+) (skipped|excluded).*/\1/p')"
+N_TESTS="${N_TESTS:-0}"
+N_FAIL="${N_FAIL:-0}"
+N_SKIP="${N_SKIP:-0}"
+
+if [[ "$N_FAIL" != "0" ]]; then
+  echo "FAILED: $SUMMARY" >&2
+  exit 1
+fi
+if [[ "$N_SKIP" != "0" ]]; then
+  echo "LOUD_SKIP: $N_SKIP test(s) skipped/excluded ($SUMMARY); prerequisite: GYMACT_CHICAGO=1 and a live GymAct FastAPI server at $BASE_URL must satisfy every tagged test" >&2
+  exit 3
+fi
+if [[ $(( N_TESTS + N_DOCTESTS )) -eq 0 ]]; then
+  echo "FAILED: zero tests executed ($SUMMARY)" >&2
+  exit 1
+fi
 
 echo "ALIVE: GymActEx crossed the real FastAPI/GymAct/MemoryProvider boundary"

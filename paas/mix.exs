@@ -1,8 +1,6 @@
 defmodule GymactPaaS.MixProject do
   use Mix.Project
 
-  @ash_r2rml_ref "0d5320f6c5e9a43bb3e8dcb0f30d301b1ebb64d7"
-
   def project do
     [
       app: :gymact_paas,
@@ -23,12 +21,11 @@ defmodule GymactPaaS.MixProject do
 
   defp deps do
     [
-      {:ash, "~> 3.0 and >= 3.28.0"},
+      {:ash, "~> 3.0 and >= 3.38.0"},
       {:ash_postgres, "~> 2.0"},
-      {:ash_r2rml,
-       git: "https://github.com/seanchatmangpt/ash_r2rml.git",
-       ref: @ash_r2rml_ref,
-       app: false}
+      {:db_connection, "~> 2.0 and >= 2.10.3"},
+      # SWAP_TO_HEX_ON_RELEASE
+      {:ash_r2rml, path: "../../ash_r2rml", app: false}
     ]
   end
 end

@@ -20,11 +20,17 @@ This script flags class-(2)-shaped ``observe()`` methods -- SOURCE-level, via
 provider, whether the in-memory-only pattern is a legitimate simulated world
 or a real bug (lazily caching what should be a live external system).
 
-IMPORTANT -- THIS SCRIPT IS ADVISORY ONLY. It NEVER fails: ``main()`` always
+IMPORTANT -- BY DEFAULT THIS SCRIPT IS ADVISORY ONLY: ``main([])`` always
 returns 0, regardless of how many providers classify as NO_IO_DETECTED. It is
-not a gate, does not block CI, and must never be wired into a build-blocking
-check -- classes 2 and 3 above include real, correct code, and only a human
-can judge legitimacy per provider.
+not a gate by default and must not be wired into a build-blocking check
+without ``--strict`` -- classes 2 and 3 above include real, correct code, and
+only a human can judge legitimacy per provider.
+
+``--strict`` is opt-in: it exits 1 when any provider is reported with
+``has_io`` and carries no waiver. A waiver is a source line in the provider's
+own file of the form ``# observe-io-waiver: <ClassName> <reason>``; the class
+name must match as an exact token (word boundary), not as a substring of a
+longer class name.
 
 Scope, stated honestly: a full cross-module call-graph is not attempted.
 Detection walks calls in the ``observe()`` method body itself, then follows
@@ -49,6 +55,7 @@ Usage::
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -251,8 +258,9 @@ def build_report(gyms_dir: Path = GYMS_DIR) -> list[dict[str, object]]:
 
 def render_report(results: list[dict[str, object]]) -> str:
     lines = [
-        "check_observe_independence: ADVISORY ONLY -- never fails, never "
-        "blocks CI. Detection scope: observe()'s own body plus transitive "
+        "check_observe_independence: ADVISORY by default (exit 0); --strict "
+        "exits 1 on has_io providers lacking a "
+        "'# observe-io-waiver: <ClassName> <reason>' line. Detection scope: observe()'s own body plus transitive "
         "self.<method>()/bare-function() calls within the same file only "
         "(no cross-module call-graph following).",
         "",
@@ -271,9 +279,45 @@ def render_report(results: list[dict[str, object]]) -> str:
 
 
 def main(argv: list[str]) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Advisory check that each gym provider's observe() is an independent "
+            "read. Default: advisory only, always exits 0."
+        )
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "exit 1 when any provider has_io and carries no waiver "
+            "(default behaviour stays advisory, exit 0)"
+        ),
+    )
+    args = parser.parse_args(argv)
     results = build_report()
     print(render_report(results))
-    return 0  # ADVISORY ONLY -- this script must never fail CI.
+    if args.strict:
+        def _waived(r: dict[str, object]) -> bool:
+            # Waiver = a source line `# observe-io-waiver: <ClassName> <reason>`
+            # in the provider's own file.
+            try:
+                text = Path(str(r["file"])).read_text(encoding="utf-8")
+            except OSError:
+                return False
+            pattern = r"observe-io-waiver:\s*" + re.escape(str(r["class"])) + r"\b"
+            return re.search(pattern, text) is not None
+
+        offenders = [r for r in results if r["has_io"] and not _waived(r)]
+        if offenders:
+            for r in offenders:
+                print(
+                    f"STRICT FAIL: {r['class']} ({r['file']}) has_io without waiver",
+                    file=sys.stderr,
+                )
+            return 1
+    return 0  # default: ADVISORY ONLY
 
 
 if __name__ == "__main__":

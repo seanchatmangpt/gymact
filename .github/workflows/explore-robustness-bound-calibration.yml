@@ -5,6 +5,8 @@ on:
       - 'src/gymact/explore_robustness_bound_calibration/**'
       - 'tests/explore_robustness_bound_calibration/**'
       - '.github/workflows/explore-robustness-bound-calibration.yml'
+permissions:
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest

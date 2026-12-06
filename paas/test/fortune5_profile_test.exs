@@ -9,6 +9,8 @@ defmodule GymactPaaS.Fortune5ProfileTest do
     assert compilation.standing == :constructed_not_actuated
     assert compilation.receipt.classes_admitted == 21
 
+    assert length(compilation.ir.resources) == 21
+
     Enum.each(compilation.ir.resources, fn resource ->
       assert Profile.public_class_iri?(resource.class_iri)
       refute String.starts_with?(resource.class_iri, "urn:gymact:")

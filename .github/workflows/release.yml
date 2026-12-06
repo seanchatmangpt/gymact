@@ -69,7 +69,6 @@ jobs:
 
       - name: Deploy Pages
         id: deploy
-        continue-on-error: true
         uses: actions/deploy-pages@v5.0.0
 
       - name: Emit Pages receipt
@@ -205,7 +204,6 @@ jobs:
       - name: Create or verify exact GitHub Release
         id: github_release
         if: ${{ steps.publish_pypi.outcome == 'success' }}
-        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -228,7 +226,6 @@ jobs:
       - name: Verify PyPI consequence
         id: verify_pypi
         if: ${{ steps.publish_pypi.outcome == 'success' }}
-        continue-on-error: true
         shell: bash
         env:
           PACKAGE_NAME: ${{ steps.package.outputs.name }}
@@ -321,3 +318,23 @@ jobs:
           receipt = json.loads(Path("delivery-receipts/release.json").read_text())
           assert receipt["standing"] == "ALIVE", receipt
           PY
+
+      - name: Fail if any recorded step outcome is failure
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PYPI_PUBLISH_OUTCOME: ${{ steps.publish_pypi.outcome }}
+          PYPI_VERIFY_OUTCOME: ${{ steps.verify_pypi.outcome }}
+          GITHUB_RELEASE_OUTCOME: ${{ steps.github_release.outcome }}
+        run: |
+          set -euo pipefail
+          rc=0
+          for pair in \
+            "publish_pypi=${PYPI_PUBLISH_OUTCOME}" \
+            "verify_pypi=${PYPI_VERIFY_OUTCOME}" \
+            "github_release=${GITHUB_RELEASE_OUTCOME}"; do
+            case "${pair#*=}" in
+              failure) echo "::error::step ${pair%%=*} outcome=failure"; rc=1 ;;
+            esac
+          done
+          exit "$rc"

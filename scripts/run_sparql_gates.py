@@ -177,8 +177,8 @@ def main(argv: list[str]) -> int:
     results = run_all(pack_dirs)
 
     if not results:
-        print("run_sparql_gates: no gates found to run.")
-        return 0
+        print("run_sparql_gates: REFUSED no gates found to run (empty result is not a pass).")
+        return 1
 
     failed = [r for r in results if not r.passed]
     for result in results:
